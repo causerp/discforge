@@ -1,0 +1,6 @@
+[profile.release]
+panic = "immediate-abort"
+
+[unstable]
+build-std = ["std", "panic_abort"]
+panic-immediate-abort = true

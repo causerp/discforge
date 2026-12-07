@@ -1,0 +1,358 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (default: v<crate version from Cargo.toml>)"
+        required: false
+        type: string
+      draft:
+        description: "Create as a draft release"
+        required: false
+        type: boolean
+        default: false
+      prerelease:
+        description: "Mark as a pre-release"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: full
+
+jobs:
+  prepare:
+    name: prepare
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: version
+        shell: bash
+        run: |
+          META=$(cargo metadata --no-deps --format-version 1)
+          VERSION=$(echo "$META" | jq -r '.packages[] | select(.name == "discforge-gui") | .version')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version: $VERSION"
+
+      - id: tag
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="v${{ steps.version.outputs.version }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release tag: $TAG"
+
+  build:
+    name: build / ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTC_BOOTSTRAP: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Static CLI: Linux musl. The CHD core is C++, so the musl build
+          # runs in Alpine with a native musl g++ rather than musl-tools.
+          - { target: x86_64-unknown-linux-musl,  package: cli,     os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, package: cli,     os: ubuntu-24.04-arm }
+          # GUI needs glibc for winit's dlopen-based X11 backend.
+          - { target: x86_64-unknown-linux-gnu,   package: gui,     os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu,  package: gui,     os: ubuntu-24.04-arm }
+          # Windows x86_64 GNU and Windows ARM64 gnullvm, built from Linux.
+          - { target: x86_64-pc-windows-gnu,      package: windows, os: ubuntu-latest }
+          - { target: aarch64-pc-windows-gnullvm, package: windows, os: ubuntu-latest }
+          # macOS is built in release-macos.yml so its runner cannot block this job.
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: rust-src
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install mingw-w64
+        if: matrix.target == 'x86_64-pc-windows-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64
+
+      - name: Setup LLVM-MinGW
+        if: matrix.target == 'aarch64-pc-windows-gnullvm'
+        uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Install UPX
+        run: |
+          set -euo pipefail
+          case "${RUNNER_ARCH}" in
+            X64)   UPX_ARCH=amd64 ;;
+            ARM64) UPX_ARCH=arm64 ;;
+            *) echo "unsupported runner architecture: ${RUNNER_ARCH}" >&2; exit 1 ;;
+          esac
+          curl -fsSL -o /tmp/upx.tar.xz \
+            "https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-${UPX_ARCH}_linux.tar.xz"
+          tar -xJf /tmp/upx.tar.xz -C /tmp
+          sudo install -m 0755 "/tmp/upx-5.3.1-${UPX_ARCH}_linux/upx" /usr/local/bin/upx
+          upx --version | head -n1
+
+      - name: Build CLI (musl, Alpine + CHD C++)
+        if: matrix.package == 'cli'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET='${{ matrix.target }}'
+          docker run --rm -v "$PWD:/src" -w /src \
+            -e TARGET="$TARGET" \
+            -e RUSTC_BOOTSTRAP=1 \
+            rust:1-alpine sh -ec '
+              apk add --no-cache g++ make musl-dev linux-headers libstdc++-dev git ca-certificates
+              rustup target add "$TARGET"
+              rustup component add rust-src
+              export CC=gcc CXX=g++ CXXSTDLIB_STATIC=stdc++ \
+                RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-static-libstdc++ -C link-arg=-static-libgcc"
+              cargo build --locked --config ./.cargo/release.toml --release \
+                -p discforge-cli --target "$TARGET"
+            '
+          sudo chown -R "$(id -u):$(id -g)" "target/${TARGET}"
+
+      - name: Build GUI (glibc)
+        if: matrix.package == 'gui'
+        run: |
+          cargo build \
+            --locked \
+            --config ./.cargo/release.toml \
+            --release \
+            -p discforge-gui \
+            --target ${{ matrix.target }}
+
+      - name: Build Windows
+        if: matrix.package == 'windows'
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.target }}" == x86_64-* ]]; then
+            export CXXSTDLIB_STATIC=stdc++
+            export RUSTFLAGS="-C link-arg=-static-libstdc++ -C link-arg=-static-libgcc -C link-arg=-lmingw32"
+          elif [[ "${{ matrix.target }}" == aarch64-pc-windows-gnullvm ]]; then
+            # LLVM-MinGW uses libc++; cc-rs links libc++ statically when
+            # requested, but libc++.a does not include libc++abi/unwind.
+            export CXXSTDLIB_STATIC=c++
+            export RUSTFLAGS="-C link-arg=-Wl,-Bstatic -C link-arg=-lc++abi -C link-arg=-lunwind -C link-arg=-Wl,-Bdynamic"
+          fi
+          cargo build \
+            --locked \
+            --config ./.cargo/release.toml \
+            --release \
+            --workspace \
+            --target ${{ matrix.target }}
+
+      - name: Build GUI AppImage
+        if: matrix.package == 'gui'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -euo pipefail
+          TAG='${{ needs.prepare.outputs.tag }}'
+          TARGET='${{ matrix.target }}'
+          case "$TARGET" in
+            x86_64*) APPIMAGE_ARCH=x86_64 ;;
+            aarch64*) APPIMAGE_ARCH=aarch64 ;;
+            *) echo "unsupported AppImage arch: $TARGET" >&2; exit 1 ;;
+          esac
+
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends file
+          curl -fsSL -o /tmp/appimagetool.AppImage \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGE_ARCH}.AppImage"
+          chmod +x /tmp/appimagetool.AppImage
+
+          APPDIR="$PWD/AppDir"
+          rm -rf "$APPDIR"
+          mkdir -p "$APPDIR/usr/bin" \
+            "$APPDIR/usr/share/applications" \
+            "$APPDIR/usr/share/doc/discforge" \
+            "$APPDIR/usr/share/icons/hicolor/256x256/apps" \
+            "$APPDIR/usr/share/icons/hicolor/scalable/apps"
+          cp "target/${TARGET}/release/discforge-gui" "$APPDIR/usr/bin/discforge-gui"
+          cp assets/discforge.desktop "$APPDIR/discforge.desktop"
+          cp assets/discforge.desktop "$APPDIR/usr/share/applications/discforge.desktop"
+          cp assets/discforge.png "$APPDIR/discforge.png"
+          cp assets/icon.svg "$APPDIR/discforge.svg"
+          cp assets/discforge.png "$APPDIR/.DirIcon"
+          cp assets/discforge.png \
+            "$APPDIR/usr/share/icons/hicolor/256x256/apps/discforge.png"
+          cp assets/icon.svg \
+            "$APPDIR/usr/share/icons/hicolor/scalable/apps/discforge.svg"
+          cp README.md License.txt "$APPDIR/usr/share/doc/discforge/"
+          cat > "$APPDIR/AppRun" <<'APP'
+          #!/bin/sh
+          HERE=$(dirname "$(readlink -f "$0")")
+          exec "$HERE/usr/bin/discforge-gui" "$@"
+          APP
+          chmod +x "$APPDIR/AppRun"
+          mkdir -p dist
+          /tmp/appimagetool.AppImage --no-appstream \
+            "$APPDIR" "dist/discforge.AppImage"
+
+          rm -rf staging-appimage
+          mkdir -p staging-appimage
+          cp dist/discforge.AppImage staging-appimage/
+          cp README.md License.txt staging-appimage/
+          chmod +x staging-appimage/discforge.AppImage
+          ( cd staging-appimage && zip -r9 "../dist/discforge-gui-${TAG}-${TARGET}.AppImage.zip" . )
+          rm -f dist/discforge.AppImage
+
+      - name: Compress binaries with UPX
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          EXT=""
+          if [[ "$TARGET" == *windows* ]]; then
+            EXT=".exe"
+          fi
+          case "${{ matrix.package }}" in
+            cli)     BINS=(discforge) ;;
+            gui)     BINS=(discforge-gui) ;;
+            windows) BINS=(discforge discforge-gui) ;;
+            *) echo "unknown package: ${{ matrix.package }}" >&2; exit 1 ;;
+          esac
+          for bin in "${BINS[@]}"; do
+            path="target/${TARGET}/release/${bin}${EXT}"
+            upx --best --lzma "$path"
+            upx -t "$path"
+          done
+
+      - name: Verify static musl CLI
+        if: matrix.package == 'cli'
+        run: |
+          set -euo pipefail
+          bin="target/${{ matrix.target }}/release/discforge"
+          if readelf -l "$bin" | grep -q INTERP; then
+            echo "error: discforge has a dynamic interpreter" >&2
+            exit 1
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG='${{ needs.prepare.outputs.tag }}'
+          TARGET='${{ matrix.target }}'
+          mkdir -p dist
+
+          case "${{ matrix.package }}" in
+            cli)
+              CLI="discforge-cli-${TAG}-${TARGET}.tar.gz"
+              rm -rf staging-cli
+              mkdir -p staging-cli
+              cp README.md License.txt staging-cli/
+              cp "target/${TARGET}/release/discforge" staging-cli/
+              tar -czf "dist/${CLI}" -C staging-cli .
+              ;;
+            gui)
+              GUI="discforge-gui-${TAG}-${TARGET}.tar.gz"
+              rm -rf staging-gui
+              mkdir -p staging-gui/share/applications \
+                staging-gui/share/icons/hicolor/256x256/apps \
+                staging-gui/share/icons/hicolor/scalable/apps
+              cp README.md License.txt staging-gui/
+              cp "target/${TARGET}/release/discforge-gui" staging-gui/
+              cp assets/discforge.desktop staging-gui/share/applications/
+              cp assets/discforge.png \
+                staging-gui/share/icons/hicolor/256x256/apps/discforge.png
+              cp assets/icon.svg \
+                staging-gui/share/icons/hicolor/scalable/apps/discforge.svg
+              tar -czf "dist/${GUI}" -C staging-gui .
+              ;;
+            windows)
+              CLI="discforge-cli-${TAG}-${TARGET}.zip"
+              GUI="discforge-gui-${TAG}-${TARGET}.zip"
+              rm -rf staging-cli staging-gui
+              mkdir -p staging-cli staging-gui
+              cp README.md License.txt staging-cli/
+              cp "target/${TARGET}/release/discforge.exe" staging-cli/
+              cp README.md License.txt staging-gui/
+              cp "target/${TARGET}/release/discforge-gui.exe" staging-gui/
+              ( cd staging-cli && zip -r9 "../dist/${CLI}" . )
+              ( cd staging-gui && zip -r9 "../dist/${GUI}" . )
+              ;;
+            *) echo "unknown package: ${{ matrix.package }}" >&2; exit 1 ;;
+          esac
+
+          ( cd dist && sha256sum discforge-* > "SHA256SUMS-${TARGET}" )
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: discforge-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: release ${{ needs.prepare.outputs.tag }}
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: discforge-*
+          path: dist
+          merge-multiple: true
+
+      - name: Merge checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          cat SHA256SUMS-* | sort -k2 > SHA256SUMS
+          rm -f SHA256SUMS-*
+          echo "Release contents:"
+          ls -la
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: discforge ${{ needs.prepare.outputs.tag }}
+          draft: ${{ inputs.draft }}
+          prerelease: ${{ inputs.prerelease }}
+          body_path: .github/release-body.md
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS
+
+      - name: Trigger macOS release workflow
+        if: ${{ !inputs.draft }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run release-macos.yml \
+            --repo "${{ github.repository }}" \
+            -f tag="$TAG"
+          echo "dispatched release-macos.yml for $TAG"

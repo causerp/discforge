@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/discforge-cli",
+    "crates/discforge-core",
+    "crates/discforge-gui",
+    "crates/discforge-options",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT-0"
+rust-version = "1.95"
+
+[workspace.dependencies]
+encoding_rs = "0.8"
+flate2 = "1"
+indicatif = "0.18"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+discforge-cli = { path = "crates/discforge-cli" }
+discforge-core = { path = "crates/discforge-core" }
+discforge-options = { path = "crates/discforge-options" }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "clipboard", "links"] }
+egui-kit = { git = "https://github.com/causerp/egui-kit", rev = "800f1b5d4dead8fa4fdbea96f8827854bb52115f" }
+egui_extras = { version = "0.38.0", default-features = false, features = ["svg"] }
+libchdman-rs = "0.289.7"
+lucide-static-svg = { version = "1.88.0", default-features = false, features = ["svg"] }
+raw-window-handle = "0.6"
+x11rb = "0.14"
+nod = "1.4"
+opticaldiscs = { version = "0.16.3", features = ["mdx"] }
+png = { version = "0.18", default-features = false }
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+winit = { version = "0.30.13", default-features = false }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+[patch.crates-io]
+libchdman-rs = { path = "third_party/libchdman-rs" }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = 2
+panic = "abort"
+strip = true

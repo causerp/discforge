@@ -1,0 +1,9 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "discforge-options"
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+clap.workspace = true

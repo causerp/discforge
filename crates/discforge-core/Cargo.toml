@@ -1,0 +1,19 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "discforge-core"
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+encoding_rs.workspace = true
+flate2.workspace = true
+libchdman-rs.workspace = true
+nod.workspace = true
+opticaldiscs.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

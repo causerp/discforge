@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128">
+  <defs>
+    <style>
+      .cls-1{fill:url(#radial-gradient-1);stroke:#7a4c2a;stroke-width:2}
+      .cls-2{fill:#ffffff}
+      .cls-3{fill:url(#linear-gradient-1)}
+      .cls-4{fill:#ffffff;stroke:#1e293b;stroke-width:2}
+      .cls-5{fill:#111827}
+      .cls-6{fill:none;stroke:#ffffff;stroke-opacity:0.502;stroke-width:4;stroke-linecap:round}
+      .cls-7{fill:none;stroke:#ffffff;stroke-opacity:0.18;stroke-width:2.5}
+    </style>
+    <radialGradient id="radial-gradient-1" cx="54" cy="51.4" r="72.8" fx="48.9" fy="46.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.45" stop-color="#faf3e8"/>
+      <stop offset="1" stop-color="#d4824a"/>
+    </radialGradient>
+    <mask id="mask-1" maskUnits="userSpaceOnUse" color-interpolation="sRGB" x="-0.8" y="-0.8" width="129.6" height="129.6">
+    <circle cx="64" cy="64" r="62.8" class="cls-2"/>
+    </mask>
+    <linearGradient id="linear-gradient-1" x1="-11.4" y1="-11.4" x2="139.4" y2="139.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f97316" stop-opacity="0.32"/>
+      <stop offset="0.25" stop-color="#f59e0b" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#eab308" stop-opacity="0.22"/>
+      <stop offset="0.75" stop-color="#84cc16" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#22c55e" stop-opacity="0.32"/>
+    </linearGradient>
+  </defs>
+  <title>icon.svg</title>
+  <g>
+    <g>
+      <circle cx="64" cy="64" r="62.8" class="cls-1"/>
+      <g mask="url(#mask-1)">
+        <g>
+          <circle cx="64" cy="64" r="62.8" class="cls-3"/>
+        </g>
+      </g>
+      <circle cx="64" cy="64" r="18.8" class="cls-4"/>
+      <circle cx="64" cy="64" r="7.3" class="cls-5"/>
+      <path d="M30.5 32.6 C38.4 22.1 50.8 15.9 64 15.9 C77.2 15.9 89.6 22.1 97.5 32.6" class="cls-6"/>
+      <path d="M24.2 64 C24.2 42 42 24.2 64 24.2 C86 24.2 103.8 42 103.8 64" class="cls-7"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,104 @@
+name: Release macOS
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach to (e.g. v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: full
+
+jobs:
+  build-macos:
+    name: build macos arm64
+    runs-on: macos-latest
+    env:
+      RUSTC_BOOTSTRAP: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${{ github.event.release.tag_name }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          git checkout "$TAG"
+          echo "tag: $TAG"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: rust-src
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-apple-darwin
+
+      - name: Build
+        run: |
+          cargo build \
+            --locked \
+            --config ./.cargo/release.toml \
+            --release \
+            --workspace \
+            --target aarch64-apple-darwin
+
+      - name: Package and upload to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          TARGET=aarch64-apple-darwin
+          CLI="discforge-cli-${TAG}-${TARGET}.tar.gz"
+          GUI="discforge-gui-${TAG}-${TARGET}.zip"
+          mkdir -p dist
+
+          rm -rf staging-cli staging-gui
+          mkdir -p staging-cli
+          cp README.md License.txt staging-cli/
+          cp "target/${TARGET}/release/discforge" staging-cli/
+          tar -czf "dist/${CLI}" -C staging-cli .
+
+          mkdir -p staging-gui
+          cp README.md License.txt staging-gui/
+          APP=staging-gui/discforge.app
+          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+          cp "target/${TARGET}/release/discforge-gui" "${APP}/Contents/MacOS/"
+          cp assets/discforge.icns "${APP}/Contents/Resources/discforge.icns"
+          cp assets/macos/Info.plist "${APP}/Contents/Info.plist"
+          ( cd staging-gui && zip -r9 "../dist/${GUI}" . )
+
+          shasum -a 256 "dist/${CLI}" "dist/${GUI}" \
+            | ( cd dist && sed "s|dist/||" > "SHA256SUMS-${TARGET}" )
+
+          gh release upload "$TAG" "dist/${CLI}" "dist/${GUI}" --clobber
+
+          gh release download "$TAG" -p SHA256SUMS -D dist --clobber || true
+          if [ -f dist/SHA256SUMS ]; then
+            cat dist/SHA256SUMS "dist/SHA256SUMS-${TARGET}" | sort -k2 -u > dist/SHA256SUMS.new
+          else
+            cp "dist/SHA256SUMS-${TARGET}" dist/SHA256SUMS.new
+          fi
+          mv dist/SHA256SUMS.new dist/SHA256SUMS
+          gh release upload "$TAG" dist/SHA256SUMS --clobber
+
+          echo "Release assets:"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort

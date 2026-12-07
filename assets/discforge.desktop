@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=discforge
+GenericName=Disc Image Converter
+Comment=Convert and extract CD/DVD disc images
+Exec=discforge-gui
+Icon=discforge
+Terminal=false
+Categories=Utility;FileTools;
+StartupWMClass=discforge

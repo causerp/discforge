@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+
+# Local real-world test images (not versioned)
+/isos
+/temp
+
+# Local GUI preferences
+/discforge.json

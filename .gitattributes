@@ -1,0 +1,45 @@
+# Default: normalize to LF on commit, checkout as-is.
+* text=auto eol=lf
+
+# Source and config files (text, LF)
+*.rs           text eol=lf
+*.toml         text eol=lf
+*.md           text eol=lf
+*.yml          text eol=lf
+*.yaml         text eol=lf
+*.lock         text
+Cargo.lock     text
+.gitattributes text
+
+# Disc descriptor formats (binary)
+*.cue          binary
+*.toc          binary
+*.ccd          binary
+
+# Disc image formats (binary)
+*.iso          binary
+*.bin          binary
+*.nrg          binary
+*.img          binary
+*.mdf          binary
+*.mds          binary
+*.sub          binary
+*.cdt          binary
+*.gcm          binary
+*.rvz          binary
+*.chd          binary
+*.wbfs         binary
+
+# Vendored test fixtures — do not count in repo language stats
+data/libcdio/** linguist-vendored
+
+data/cue2ccd/** linguist-vendored
+data/cyanrip/** linguist-vendored
+
+# Vendored over MAME/libchdman; keep license/provenance files visible.
+third_party/** linguist-vendored
+
+# GUI assets
+*.png binary
+*.ico binary
+*.icns binary
